@@ -1,0 +1,11 @@
+{
+  "linux": ["workstation", "mini-node", "server-node", "gpu-node", "console-node", "laptop-node"],
+  "expected_offline": ["laptop-node"],
+  "android": {"android-phone": "<tailscale-ip>:5555", "tvbox": "<tailscale-ip>:5555"},
+  "ios": {"host": "mini-node", "pymobiledevice3": "/home/<user>/.local/share/pymobiledevice3-venv/bin/pymobiledevice3"},
+  "inference": {
+    "workstation/ollama": ["workstation", "curl -s -m5 localhost:11434/api/tags"],
+    "server-node/ollama": ["server-node", "curl -s -m5 localhost:11434/api/tags"],
+    "mini-node/lmstudio": ["mini-node", "curl -s -m5 $(tailscale ip -4):1234/v1/models"]
+  }
+}

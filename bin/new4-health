@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""new4-health: probe every capability of the New4 mesh and write a timestamped JSON receipt.
+
+Each check is a real operation (not a ping): an SSH command with passwordless sudo,
+an ADB shell, an iOS developer-service screenshot, a model-list call on each inference
+endpoint. Identifiers (IPs, users, serials) are masked in the receipt.
+
+Usage: new4-health [--out receipts/] [--label NAME]
+"""
+import argparse, datetime as dt, hashlib, json, os, pathlib, re, subprocess, time
+
+# Topology lives outside the repo: $NEW4_HEALTH_CONFIG or ~/.config/new4-health.json
+# (see nodes.example.json). Nothing host-specific is committed.
+_CFG = pathlib.Path(os.environ.get("NEW4_HEALTH_CONFIG", pathlib.Path.home() / ".config/new4-health.json"))
+_C = json.loads(_CFG.read_text())
+LINUX = _C["linux"]                                   # ssh aliases
+EXPECTED_OFF = set(_C.get("expected_offline", []))   # nodes deliberately powered off
+ANDROID = _C["android"]                               # name -> adb serial
+IOS_HOST, PMD3 = _C["ios"]["host"], _C["ios"]["pymobiledevice3"]
+INFERENCE = {k: tuple(v) for k, v in _C["inference"].items()}  # name -> [node, cmd]
+
+
+def run(cmd, timeout=25, stdin=None):
+    t0 = time.monotonic()
+    try:
+        p = subprocess.run(cmd, input=stdin, capture_output=True, text=True, timeout=timeout)
+        return p.returncode, p.stdout.strip(), p.stderr.strip()[-200:], round(time.monotonic() - t0, 2)
+    except subprocess.TimeoutExpired:
+        return 124, "", "timeout", round(time.monotonic() - t0, 2)
+
+
+def ssh(host, script, timeout=25):
+    return run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6", host, "bash", "-s"],
+               timeout, stdin=script)
+
+
+def mask(s):
+    return "sha1:" + hashlib.sha1(s.encode()).hexdigest()[:8]
+
+
+def scrub(s):
+    """Remove IPv4 addresses and home paths from free-text errors before they hit a receipt."""
+    s = re.sub(r"\b\d{1,3}(\.\d{1,3}){3}(:\d+)?\b", "<ip>", s or "")
+    return re.sub(r"/home/[^/\s]+", "/home/<user>", s) or None
+
+
+def check_linux(h):
+    rc, out, err, sec = ssh(h, "sudo -n true && echo SUDO_OK; uname -sr; cut -d' ' -f1 /proc/uptime")
+    lines = out.splitlines()
+    ok = rc == 0 and "SUDO_OK" in lines
+    return {"capability": "ssh+sudo", "ok": ok, "seconds": sec,
+            "kernel": lines[1] if ok and len(lines) > 1 else None,
+            "uptime_s": float(lines[2]) if ok and len(lines) > 2 else None,
+            "error": None if ok else scrub(err or f"rc={rc}")}
+
+
+def check_android(name, serial):
+    run(["adb", "connect", serial], 10)
+    rc, out, err, sec = run(["adb", "-s", serial, "shell",
+                             "getprop ro.product.model; cut -d' ' -f1 /proc/uptime; id -u"], 15)
+    lines = out.splitlines()
+    ok = rc == 0 and len(lines) >= 3
+    return {"capability": "adb shell", "ok": ok, "seconds": sec,
+            "model": lines[0] if ok else None, "uptime_s": float(lines[1]) if ok else None,
+            "uid": lines[2] if ok else None, "endpoint": mask(serial),
+            "error": None if ok else scrub(err or f"rc={rc}")}
+
+
+def check_ios():
+    script = f"""P={PMD3}
+pgrep -f 'remote tunneld' >/dev/null && echo TUNNELD_UP || echo TUNNELD_DOWN
+$P lockdown info 2>/dev/null | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d["ProductType"],d["ProductVersion"])'
+rm -f /tmp/n4h.png; timeout 30 $P developer dvt screenshot /tmp/n4h.png --tunnel '' >/dev/null 2>&1
+test -s /tmp/n4h.png && echo SHOT_OK $(stat -c%s /tmp/n4h.png) || echo SHOT_FAIL
+"""
+    rc, out, err, sec = ssh(IOS_HOST, script, 60)
+    lines = out.splitlines()
+    shot = next((l for l in lines if l.startswith("SHOT_")), "SHOT_FAIL")
+    return {"capability": "usb lockdown + dvt screenshot", "seconds": sec,
+            "tunneld": "TUNNELD_UP" in lines,
+            "device": lines[1] if len(lines) > 1 and not lines[1].startswith("SHOT") else None,
+            "lockdown_ok": len(lines) > 1 and not lines[1].startswith("SHOT"),
+            "ok": shot.startswith("SHOT_OK"), "screenshot_bytes": int(shot.split()[1]) if shot.startswith("SHOT_OK") else 0}
+
+
+def check_inference(node, cmd):
+    rc, out, err, sec = ssh(node, cmd)
+    try:
+        d = json.loads(out)
+        models = [m.get("name") or m.get("id") for m in d.get("models", d.get("data", []))]
+        ok = True
+    except Exception:
+        models, ok = [], False
+    return {"capability": "model list", "ok": ok, "seconds": sec, "models": models,
+            "error": None if ok else scrub(err or "no/invalid response")}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default=str(pathlib.Path(__file__).resolve().parent.parent / "receipts"))
+    ap.add_argument("--label", default="baseline")
+    a = ap.parse_args()
+    started = dt.datetime.now(dt.timezone.utc)
+    r = {"tool": "new4-health/1", "label": a.label, "started_utc": started.isoformat(timespec="seconds"),
+         "linux": {h: check_linux(h) for h in LINUX if h not in EXPECTED_OFF},
+         "expected_offline": {h: check_linux(h)["ok"] and "unexpectedly online" or "offline (expected)"
+                              for h in EXPECTED_OFF},
+         "android": {n: check_android(n, s) for n, s in ANDROID.items()},
+         "ios": {"iphone12": check_ios()},
+         "inference": {k: check_inference(*v) for k, v in INFERENCE.items()}}
+    caps = [c for grp in ("linux", "android", "ios", "inference") for c in r[grp].values()]
+    r["summary"] = {"ok": sum(c["ok"] for c in caps), "total": len(caps),
+                    "failed": [f"{g}/{k}" for g in ("linux", "android", "ios", "inference")
+                               for k, c in r[g].items() if not c["ok"]]}
+    r["finished_utc"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+    out = pathlib.Path(a.out); out.mkdir(parents=True, exist_ok=True)
+    f = out / f"{started:%Y%m%dT%H%M%SZ}-{a.label}.json"
+    f.write_text(json.dumps(r, indent=2) + "\n")
+    s = r["summary"]
+    print(f"{s['ok']}/{s['total']} capabilities OK  failed={s['failed']}  -> {f}")
+
+
+if __name__ == "__main__":
+    main()

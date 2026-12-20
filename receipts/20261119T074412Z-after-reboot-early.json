@@ -1,0 +1,127 @@
+{
+  "tool": "new4-health/1",
+  "label": "after-reboot-early",
+  "started_utc": "2026-11-19T07:44:12+00:00",
+  "linux": {
+    "workstation": {
+      "capability": "ssh+sudo",
+      "ok": true,
+      "seconds": 0.05,
+      "kernel": "Linux 7.3.4-1-cachyos",
+      "uptime_s": 42036.42,
+      "error": null
+    },
+    "mini-node": {
+      "capability": "ssh+sudo",
+      "ok": false,
+      "seconds": 6.01,
+      "kernel": null,
+      "uptime_s": null,
+      "error": "ssh: connect to host <ip> port 22: Connection timed out"
+    },
+    "server-node": {
+      "capability": "ssh+sudo",
+      "ok": true,
+      "seconds": 0.23,
+      "kernel": "Linux 7.3.4-1-cachyos",
+      "uptime_s": 376537.68,
+      "error": null
+    },
+    "gpu-node": {
+      "capability": "ssh+sudo",
+      "ok": true,
+      "seconds": 0.19,
+      "kernel": "Linux 7.3.4-1-cachyos",
+      "uptime_s": 121187.09,
+      "error": null
+    },
+    "console-node": {
+      "capability": "ssh+sudo",
+      "ok": true,
+      "seconds": 0.11,
+      "kernel": "Linux 7.1.7-Strawberry-General-FullLTO+",
+      "uptime_s": 401801.99,
+      "error": null
+    }
+  },
+  "expected_offline": {
+    "laptop-node": "offline (expected)"
+  },
+  "android": {
+    "android-phone": {
+      "capability": "adb shell",
+      "ok": false,
+      "seconds": 0.01,
+      "model": null,
+      "uptime_s": null,
+      "uid": null,
+      "endpoint": "sha1:07e42692",
+      "error": "adb: device offline"
+    },
+    "tvbox": {
+      "capability": "adb shell",
+      "ok": false,
+      "seconds": 0.01,
+      "model": null,
+      "uptime_s": null,
+      "uid": null,
+      "endpoint": "sha1:63972ae3",
+      "error": "adb: device offline"
+    }
+  },
+  "ios": {
+    "iphone12": {
+      "capability": "usb lockdown + dvt screenshot",
+      "seconds": 6.01,
+      "tunneld": false,
+      "device": null,
+      "lockdown_ok": false,
+      "ok": false,
+      "screenshot_bytes": 0
+    }
+  },
+  "inference": {
+    "workstation/ollama": {
+      "capability": "model list",
+      "ok": true,
+      "seconds": 0.05,
+      "models": [
+        "qwen3-android-phone-worker:iq3",
+        "qwen3-android-phone-agent:iq3",
+        "qwen3-coder-abliterated:iq3",
+        "hf.co/mradermacher/Huihui-Qwen3-Coder-30B-A3B-Instruct-abliterated-i1-GGUF:IQ3_XS",
+        "qwen3-moe-engineer:iq3",
+        "qwen3-moe-uncensored:iq3",
+        "hf.co/mradermacher/Qwen3-30B-A3B-Gemini-Pro-High-Reasoning-2507-ABLITERATED-UNCENSORED-i1-GGUF:IQ3_XXS"
+      ],
+      "error": null
+    },
+    "server-node/ollama": {
+      "capability": "model list",
+      "ok": true,
+      "seconds": 0.13,
+      "models": [],
+      "error": null
+    },
+    "mini-node/lmstudio": {
+      "capability": "model list",
+      "ok": true,
+      "seconds": 2.1,
+      "models": [
+        "text-embedding-nomic-embed-text-v1.5"
+      ],
+      "error": null
+    }
+  },
+  "summary": {
+    "ok": 7,
+    "total": 11,
+    "failed": [
+      "linux/mini-node",
+      "android/android-phone",
+      "android/tvbox",
+      "ios/iphone12"
+    ]
+  },
+  "finished_utc": "2026-11-19T07:44:45+00:00"
+}
